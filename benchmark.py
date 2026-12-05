@@ -8,7 +8,7 @@ with no reasoning and no code). The reply must contain exactly the right
 digit to count as a pass.
 
 Usage:
-    python3 benchmark.py --model Qwen/Qwen3.5-2B      # base model, expect failures
+    python3 benchmark.py --model Qwen/Qwen2.5-0.5B-Instruct  # base model
     python3 benchmark.py --model strawberry-lora      # fine-tuned adapter
 """
 
@@ -38,7 +38,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", default="http://localhost:8000/v1")
     parser.add_argument("--api-key", default="EMPTY")
-    parser.add_argument("--model", default="Qwen/Qwen3.5-2B")
+    parser.add_argument("--model", default="Qwen/Qwen2.5-0.5B-Instruct")
     parser.add_argument("--file", default="data/test_data.jsonl")
     parser.add_argument("--limit", type=int, default=0, help="0 = run all rows")
     args = parser.parse_args()

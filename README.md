@@ -1,109 +1,238 @@
-# strawberry-finetune
+# Letter Counter Fine-Tuning
 
-Fine-tune an open source LLM end to end so it can count letters in a word —
-the famous "how many r's in strawberry" problem that models get wrong because
-their tokenizer splits words into chunks that don't line up with letters.
+This project fine-tunes **`Qwen/Qwen2.5-0.5B-Instruct`** to count letter
+occurrences in words. The goal is a direct, numeric answer: for example,
+`jargerry` contains `3` occurrences of the letter `r`.
 
-The pipeline: generate a dataset, LoRA fine-tune on a rented GPU in ~30
-minutes for under a dollar, benchmark on 100 held-out test cases, and deploy
-the adapter behind an OpenAI-compatible API. A serverless variant (no GPU to
-manage) is included as well.
+The repository provides:
 
-> **Provenance note.** This project follows the flow of the video
-> "I Trained an Open Source Model in 30 Minutes" (Harkirat Singh,
-> https://www.youtube.com/watch?v=b3rI9rCKaU0). `train.py` is named in the
-> video's official chapter list; the remaining file names follow the same
-> chapter flow (dataset generation, benchmarking, serving, serverless
-> fine-tuning, deployment). The video's screen code could not be copied
-> verbatim from this environment (YouTube playback/transcripts are
-> IP-blocked, and no public repository was published for this video), so the
-> implementation here is a faithful, runnable reconstruction built from the
-> video's documented steps, not a frame-by-frame copy.
+- OpenAI-chat-format dataset generation.
+- LoRA fine-tuning with Transformers, PEFT, TRL, and Accelerate.
+- Base-model and fine-tuned-model serving through vLLM.
+- Manual testing and held-out benchmarking.
+- LoRA adapter merging.
+- A smaller standalone implementation in [`work/`](./work).
+- An optional Crusoe Intelligence Foundry serverless fine-tuning workflow.
 
-## Files
+## Project layout
 
-| File | What it does |
+| Path | Purpose |
 | --- | --- |
-| `generate_data.py` | builds `data/train_data.jsonl` (~2000 rows) and `data/test_data.jsonl` (100 held-out test cases) in OpenAI chat format |
-| `train.py` | LoRA fine-tuning (transformers + peft + trl) on a single GPU; writes the adapter to `output/lora-adapter` |
-| `serve.sh` | serves the **base** model with vLLM in Docker on port 8000 |
-| `test_model.py` | quick manual checks with and without reasoning |
-| `benchmark.py` | runs the 100 test cases and prints the pass rate |
-| `deploy.sh` | serves the base model **with the LoRA adapter** hot-loaded |
-| `serverless_finetune.py` | same task via Crusoe Intelligence Foundry's OpenAI-compatible serverless fine-tuning API |
-| `requirements.txt` | Python dependencies for the training side |
+| `generate_data.py` | Generates `data/train_data.jsonl` and `data/test_data.jsonl` |
+| `train.py` | Trains an adapter and saves it to `output/lora-adapter/` |
+| `benchmark.py` | Scores a served model on the held-out test JSONL |
+| `test_model.py` | Sends a small set of prompts to a served model |
+| `serve.sh` | Starts the base model in a vLLM Docker container |
+| `deploy.sh` | Starts the base model and hot-loads the LoRA adapter |
+| `serverless_finetune.py` | Runs fine-tuning through the Crusoe OpenAI-compatible API |
+| `data/` | Generated training and test datasets |
+| `work/train.py` | Standalone CPU-oriented LoRA training example |
+| `work/gen_data.py` | Generates the sentence/count datasets used by `work/` |
+| `work/eval.py` | Compares base and LoRA accuracy on `work/test.json` |
+| `work/merge.py` | Merges the LoRA adapter into `work/merged-model/` |
+| `work/server.py` | FastAPI server for base or LoRA responses |
+| `work/lora-adapter/` | Existing LoRA adapter checkpoint for `Qwen2.5-0.5B-Instruct` |
 
-## Flow
+## Requirements
 
-### 1. Dataset
+- Python 3.10 or newer
+- NVIDIA GPU and CUDA for the main GPU training workflow
+- Docker and NVIDIA Container Toolkit for the vLLM scripts
+- Hugging Face access for model downloads
+
+Install the Python dependencies:
 
 ```bash
-python3 generate_data.py          # writes data/train_data.jsonl + data/test_data.jsonl
+python3 -m venv .venv
+source .venv/bin/activate
+pip install --upgrade pip
+pip install -r requirements.txt
 ```
 
-Training rows look like:
+## Dataset generation
+
+Generate 2,000 training rows and 100 held-out test rows:
+
+```bash
+python3 generate_data.py
+```
+
+Custom sizes and output directory:
+
+```bash
+python3 generate_data.py --train-size 2000 --test-size 100 --seed 42 --out-dir data
+```
+
+Each row is an OpenAI-style chat object:
 
 ```json
-{"messages": [
-  {"role": "system", "content": "You are a letter-counting assistant. ..."},
-  {"role": "user", "content": "How many times does the letter 'r' appear in the word 'strawberry'?"},
-  {"role": "assistant", "content": "3"}
+{"messages":[
+  {"role":"system","content":"You are a letter-counting assistant. ..."},
+  {"role":"user","content":"How many times does the letter 'r' appear in the word 'strawberry'?"},
+  {"role":"assistant","content":"3"}
 ]}
 ```
 
-The target is deliberately instant — just the digit, no reasoning, no code.
-That is the behavior the fine-tune has to lock in.
+The training split and test split use different word sets, so the benchmark
+measures generalization rather than memorization of `strawberry`.
 
-### 2. GPU VM + base model serving
+## Main training and deployment workflow
 
-Spin up an on-demand GPU VM (an H100 class card; the training run costs well
-under a dollar of GPU time), then serve the base model:
-
-```bash
-BASE_MODEL=Qwen/Qwen3.5-2B bash serve.sh
-```
-
-Open TCP/8000 in the VM's firewall so your laptop can call the API.
-
-### 3. See the problem before fixing it
+### 1. Generate the data
 
 ```bash
-python3 test_model.py  --model Qwen/Qwen3.5-2B   # wrong answers, instantly
-python3 benchmark.py   --model Qwen/Qwen3.5-2B   # fails most of the 100 tests
+python3 generate_data.py
 ```
 
-With reasoning enabled the base model thinks for a long time and still often
-miscounts; with `enable_thinking: false` it answers instantly and wrongly.
-This is exactly the gap LoRA fine-tuning will close.
+### 2. Serve the base model
 
-### 4. Train
+Run this on a GPU host:
 
 ```bash
-pip install -r requirements.txt
-python3 train.py --model Qwen/Qwen3.5-2B --epochs 3
+bash serve.sh
 ```
 
-Defaults: LoRA rank 16 / alpha 32 / dropout 0.05 on all attention + MLP
-projections, lr 2e-4 cosine, bf16, loss on the assistant completion only.
-Roughly 30 minutes for a 2B model and ~2k examples on one H100. The adapter
-lands in `output/lora-adapter`.
-
-### 5. Benchmark the fine-tuned model
+To select another port or model:
 
 ```bash
-bash deploy.sh                                   # serves base + adapter
-python3 benchmark.py --model strawberry-lora     # expected: 97/100 and above
+PORT=8001 BASE_MODEL=Qwen/Qwen2.5-0.5B-Instruct bash serve.sh
 ```
 
-The benchmark always runs with reasoning disabled — the whole point is that
-the model now answers instantly and correctly, with no reasoning and no code.
+The endpoint is served at `http://localhost:8000/v1`. Open port `8000` or your
+selected port when the server runs on a remote VM.
 
-### 6. Serverless alternative (no GPU VM)
+### 3. Check the base model
 
 ```bash
-export CRUSOE_API_KEY=...
-python3 serverless_finetune.py
+python3 test_model.py --model Qwen/Qwen2.5-0.5B-Instruct
+python3 benchmark.py --model Qwen/Qwen2.5-0.5B-Instruct
 ```
 
-Uploads the same JSONL files, launches a supervised LoRA job, polls it, and
-prints the registered model id you can serve or benchmark.
+The benchmark disables reasoning and asks for one numeric answer.
+
+### 4. Train the LoRA adapter
+
+```bash
+python3 train.py \
+  --model Qwen/Qwen2.5-0.5B-Instruct \
+  --train-file data/train_data.jsonl \
+  --output-dir output \
+  --epochs 3
+```
+
+Default training configuration:
+
+- LoRA rank: `16`
+- LoRA alpha: `32`
+- LoRA dropout: `0.05`
+- Learning rate: `2e-4`
+- Cosine scheduler
+- Batch size: `8`
+- Gradient accumulation: `2`
+- BF16 precision
+- Assistant-completion-only loss
+
+The adapter is written to:
+
+```text
+output/lora-adapter/
+```
+
+Useful overrides:
+
+```bash
+python3 train.py --epochs 5 --rank 32 --alpha 64 --batch-size 4 --lr 1e-4
+```
+
+### 5. Deploy and benchmark the adapter
+
+Start vLLM with the LoRA adapter hot-loaded:
+
+```bash
+ADAPTER_DIR=output/lora-adapter bash deploy.sh
+```
+
+In another terminal:
+
+```bash
+python3 benchmark.py --model strawberry-lora --base-url http://localhost:8000/v1
+```
+
+The named LoRA model can be changed when starting vLLM:
+
+```bash
+ADAPTER_NAME=letter-counter ADAPTER_DIR=output/lora-adapter bash deploy.sh
+python3 benchmark.py --model letter-counter
+```
+
+## Standalone `work/` workflow
+
+The [`work/`](./work) directory is a compact, self-contained example built
+around `Qwen/Qwen2.5-0.5B-Instruct` and simple sentence datasets.
+
+Run it from the project root:
+
+```bash
+cd work
+python3 gen_data.py
+python3 train.py
+python3 eval.py lora-adapter
+python3 merge.py
+python3 server.py lora-adapter
+```
+
+The scripts create the following outputs:
+
+- `work/train.json`: generated training examples
+- `work/test.json`: generated held-out examples
+- `work/lora-adapter/`: trained LoRA checkpoint
+- `work/merged-model/`: base model and adapter weights merged together
+
+The existing `work/lora-adapter/` checkpoint uses LoRA rank `16`, LoRA alpha
+`32`, and the following target modules:
+
+```text
+q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj
+```
+
+`work/server.py` exposes `POST /v1/chat/completions` on port `8000`. To request
+the LoRA model or the frozen base model:
+
+```json
+{"model":"tuned","messages":[{"role":"user","content":"How many r letters are in strawberry?"}]}
+```
+
+Use `"model":"base"` to disable the adapter for that request.
+
+## Serverless fine-tuning
+
+The serverless script uses Crusoe Intelligence Foundry's OpenAI-compatible
+fine-tuning API:
+
+```bash
+export CRUSOE_API_KEY="..."
+python3 serverless_finetune.py --model <FOUNDRY_BASE_MODEL_ID>
+```
+
+Replace `<FOUNDRY_BASE_MODEL_ID>` with a real model ID from
+`client.models.list()` or the Foundry console. The script uploads the data,
+creates a supervised LoRA job, polls for completion, and prints the returned
+fine-tuned model ID.
+
+Benchmark the returned model:
+
+```bash
+python3 benchmark.py \
+  --model <FINE_TUNED_MODEL_ID> \
+  --base-url https://api.intelligence.crusoecloud.com/v1 \
+  --api-key "$CRUSOE_API_KEY"
+```
+
+## Docker
+
+The included `Dockerfile` creates a general Python environment for development:
+
+```bash
+docker build -t strawberry-finetune .
+docker run --rm -it -v "$(pwd):/workspace" strawberry-finetune
+```

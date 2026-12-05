@@ -10,11 +10,11 @@
 #
 # Usage:
 #   bash serve.sh                      # default model
-#   BASE_MODEL=Qwen/Qwen3.5-2B bash serve.sh
+#   BASE_MODEL=Qwen/Qwen2.5-0.5B-Instruct bash serve.sh
 
 set -euo pipefail
 
-BASE_MODEL="${BASE_MODEL:-Qwen/Qwen3.5-2B}"
+BASE_MODEL="${BASE_MODEL:-Qwen/Qwen2.5-0.5B-Instruct}"
 PORT="${PORT:-8000}"
 
 docker run --rm --gpus all \

@@ -11,7 +11,7 @@
 
 set -euo pipefail
 
-BASE_MODEL="${BASE_MODEL:-Qwen/Qwen3.5-2B}"
+BASE_MODEL="${BASE_MODEL:-Qwen/Qwen2.5-0.5B-Instruct}"
 ADAPTER_DIR="${ADAPTER_DIR:-output/lora-adapter}"
 ADAPTER_NAME="${ADAPTER_NAME:-strawberry-lora}"
 PORT="${PORT:-8000}"

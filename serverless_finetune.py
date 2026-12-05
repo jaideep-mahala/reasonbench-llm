@@ -19,7 +19,7 @@ Steps here:
        (chat.completions with model=ftmodel-...) or deployable from the Console.
 
 Usage:
-    python3 serverless_finetune.py --model model-qwen-qwen3-5-2b-9ffa090d
+    python3 serverless_finetune.py --model <FOUNDRY_BASE_MODEL_ID>
 """
 
 import argparse
@@ -32,8 +32,8 @@ CRUSOE_BASE_URL = "https://api.intelligence.crusoecloud.com/v1"
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", default="model-qwen-qwen3-5-2b-9ffa090d",
-                        help="a real model id from client.models.list()")
+    parser.add_argument("--model", required=True,
+                        help="a real Foundry model id from client.models.list()")
     parser.add_argument("--train-file", default="data/train_data.jsonl")
     parser.add_argument("--validation-file", default="data/test_data.jsonl")
     parser.add_argument("--suffix", default="letter-counter")

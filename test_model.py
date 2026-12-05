@@ -12,7 +12,7 @@ Prereq: the model is being served (see serve.sh) and the endpoint is reachable.
 On a Crusoe VM that means port 8000 is opened in the firewall.
 
 Usage:
-    python3 test_model.py --model Qwen/Qwen3.5-2B
+    python3 test_model.py --model Qwen/Qwen2.5-0.5B-Instruct
     python3 test_model.py --model strawberry-lora   # adapter name from deploy.sh
 """
 
@@ -46,7 +46,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", default="http://localhost:8000/v1")
     parser.add_argument("--api-key", default="EMPTY")  # vLLM ignores the key
-    parser.add_argument("--model", default="Qwen/Qwen3.5-2B")
+    parser.add_argument("--model", default="Qwen/Qwen2.5-0.5B-Instruct")
     args = parser.parse_args()
 
     client = OpenAI(base_url=args.base_url, api_key=args.api_key)

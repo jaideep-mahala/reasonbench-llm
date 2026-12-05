@@ -17,7 +17,7 @@ size, that is a tiny fraction of the parameters (<1% here), which means:
 
 Usage (on the GPU VM):
     pip install -r requirements.txt
-    python3 train.py --model Qwen/Qwen3.5-2B --epochs 3
+    python3 train.py --model Qwen/Qwen2.5-0.5B-Instruct --epochs 3
 """
 
 import argparse
@@ -29,7 +29,7 @@ from peft import LoraConfig
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from trl import SFTConfig, SFTTrainer
 
-DEFAULT_MODEL = "Qwen/Qwen3.5-2B"  # any Qwen-family instruct model works
+DEFAULT_MODEL = "Qwen/Qwen2.5-0.5B-Instruct"
 
 
 def format_example(example: dict, tokenizer) -> str:
