@@ -5,7 +5,7 @@ from pydantic import BaseModel
 from transformers import AutoTokenizer, AutoModelForCausalLM
 from peft import PeftModel
 
-BASE = "Qwen/Qwen2.5-1.5B-Instruct"
+BASE = "Qwen/Qwen2.5-0.5B-Instruct"
 tok = AutoTokenizer.from_pretrained(BASE)
 model = PeftModel.from_pretrained(
     AutoModelForCausalLM.from_pretrained(BASE, torch_dtype=torch.bfloat16), sys.argv[1]).eval()
